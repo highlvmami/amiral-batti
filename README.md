@@ -11,7 +11,12 @@ WebSocket ile gerçek zamanlı, tarayıcıda iki kişilik Amiral Battı.
 ## Özellikler
 
 - 10x10 tahta, 4 gemi: Uçak Gemisi (5), Muhrip (4), Denizaltı (3), Hücumbot (2)
-- **Bilgisayara karşı mod:** Lobide "Bilgisayara karşı oyna". Bilgisayar yalnızca kendi gördüklerine göre oynar (isabet aldığı geminin çevresini hedefler, radar ve torpidoyu kendisi kullanır)
+- **Bilgisayara karşı mod, 3 zorluk:** Lobide "Bilgisayara karşı oyna" altından seçilir. Bilgisayar yalnızca kendi gördüklerine göre oynar, rakibin gemilerine bakmaz.
+  - *Kolay:* rastgele atar, isabetin peşine yalnızca bazen düşer, radar/torpido kullanmaz
+  - *Orta:* isabet aldığı geminin çevresini hedefler, dama deseninde arar, radar ve torpidoyu kullanır
+  - *Zor:* kalan gemilerin sığabileceği tüm yerleşimleri sayıp en olası kareye ateş eder (olasılık haritası), radarı en olası 4x4 alana kullanır
+- **Hamle süresi:** her hamle için 30 saniye; süre dolunca sıra rakibe geçer, son 10 saniyede sayaç kırmızıya döner
+- **Maç sonu istatistikleri:** iki taraf için atış, isabet, isabet oranı, kullanılan radar ve torpido
 - **Ağ üzerinden insana karşı mod:** WebSocket soketi üzerinden, oda kodu / davet linki veya LAN lobisi ile
 - **Özel silahlar:** her oyuncunun her turda 3 **radar** (4x4 alanı tarar, gemi olan kareleri gösterir) ve 2 **torpido** (3x3 alandaki tüm karelere ateş eder) hakkı vardır. Atış, radar ve torpido hamle sayılır; hamleden sonra sıra rakibe geçer
 - Gemileri elle yerleştirme (tıkla, R ile döndür, yerleşmiş gemiye tıklayıp taşı) veya **rastgele diz**
@@ -49,7 +54,7 @@ WebSocket ile gerçek zamanlı, tarayıcıda iki kişilik Amiral Battı.
 
 - **Bilgisayara karşı:** isim gir, "Bilgisayara karşı oyna".
 - **Aynı bilgisayarda iki kişi:** menüden *Oyun > Yeni oyuncu penceresi* (Ctrl+N) ile ikinci oyuncu penceresi aç.
-- **Ağ üzerinden iki bilgisayar:** bir bilgisayarda exe'yi aç, lobide yazan `http://192.168.x.x:3000` adresini diğer bilgisayarda tarayıcıda aç ya da exe'yi `AmiralBatti.exe --sunucu 192.168.x.x` ile başlat. Windows güvenlik duvarı sorarsa izin ver.
+- **Ağ üzerinden iki bilgisayar:** iki bilgisayarda da exe'yi aç. Lobideki **"Ağda bulunan oyunlar"** listesinde diğer bilgisayarın oyunu kendiliğinden görünür, "Bağlan" ile katılırsın (UDP 41234 üzerinden duyuru). Liste boşsa lobide yazan `http://192.168.x.x:3000` adresini tarayıcıda aç ya da exe'yi `AmiralBatti.exe --sunucu 192.168.x.x` ile başlat. Windows güvenlik duvarı sorarsa izin ver.
 
 Exe, `main` dalına her push'ta GitHub Actions (`.github/workflows/windows.yml`) ile Windows'ta derlenir, testlerden ve açılış kontrolünden geçer, Releases'a yüklenir. Yerelde: `npm run dist:win`.
 

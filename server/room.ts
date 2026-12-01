@@ -12,6 +12,8 @@ import {
 import type { ChatEntry, Phase, RoomView, ScanView, ServerMessage, ShotView, Side, Weapons } from "../shared/protocol.js";
 
 export const FORFEIT_MS = 60_000;
+/** Time limit for one move; when it runs out the turn passes to the opponent. */
+export const TURN_MS = 30_000;
 const CHAT_LIMIT = 100;
 
 export interface Player {
@@ -46,11 +48,14 @@ export class Room {
   private turnIndex = 0;
   private winnerIndex: number | null = null;
   private chat: StoredChat[] = [];
+  private turnTimer: ReturnType<typeof setTimeout> | null = null;
+  private turnDeadline = 0;
 
   constructor(
     code: string,
     private readonly onEmpty: (room: Room) => void,
     private readonly forfeitMs = FORFEIT_MS,
+    private readonly turnMs = TURN_MS,
   ) {
     this.code = code;
   }
@@ -86,6 +91,7 @@ export class Room {
       this.seats = [];
     }
     if (this.seats.length === 0) {
+      this.stopClock();
       this.onEmpty(this);
       return;
     }
@@ -97,6 +103,7 @@ export class Room {
     rest.scans = [];
     rest.weapons = fullWeapons();
     rest.wantsRematch = false;
+    this.stopClock();
     this.phase = "waiting";
     this.round = 0;
     this.winnerIndex = null;
@@ -140,6 +147,7 @@ export class Room {
     seat.board = new Board(fleet.map((p) => ({ ...p })));
     if (this.seats.every((s) => s.board)) {
       this.phase = "playing";
+      this.startClock();
     }
     this.broadcast();
     return null;
@@ -207,8 +215,29 @@ export class Room {
   }
 
   private endTurn(idx: number): void {
-    if (this.phase === "playing") this.turnIndex = 1 - idx;
+    if (this.phase === "playing") {
+      this.turnIndex = 1 - idx;
+      this.startClock();
+    }
     this.broadcast();
+  }
+
+  /** Starts the move timer for the player whose turn it is. */
+  private startClock(): void {
+    this.stopClock();
+    this.turnDeadline = Date.now() + this.turnMs;
+    this.turnTimer = setTimeout(() => {
+      this.turnTimer = null;
+      if (this.phase !== "playing") return;
+      this.system(`${this.seats[this.turnIndex].player.name} süresini doldurdu, sıra rakibe geçti.`);
+      this.endTurn(this.turnIndex);
+    }, this.turnMs);
+    this.turnTimer.unref?.();
+  }
+
+  private stopClock(): void {
+    if (this.turnTimer) clearTimeout(this.turnTimer);
+    this.turnTimer = null;
   }
 
   chatSend(player: Player, text: string): void {
@@ -241,6 +270,7 @@ export class Room {
       you: this.playerView(me),
       opponent: opp ? this.playerView(opp) : null,
       turn: this.phase === "playing" ? side(this.turnIndex) : null,
+      turnMsLeft: this.phase === "playing" ? Math.max(0, this.turnDeadline - Date.now()) : null,
       winner: side(this.winnerIndex),
       myFleet: me.board?.fleet ?? null,
       shotsAtMe,
@@ -261,6 +291,7 @@ export class Room {
   }
 
   private startRound(): void {
+    this.stopClock();
     this.round += 1;
     this.phase = "placing";
     this.winnerIndex = null;
@@ -276,6 +307,7 @@ export class Room {
   }
 
   private finish(winner: number): void {
+    this.stopClock();
     this.phase = "finished";
     this.winnerIndex = winner;
     this.seats[winner].score += 1;

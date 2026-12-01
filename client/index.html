@@ -61,7 +61,14 @@
           <div class="card">
             <h2>Merhaba, <span id="lobby-name"></span></h2>
             <button id="create-room" class="primary wide">Yeni oda oluştur</button>
-            <button id="play-bot" class="wide">Bilgisayara karşı oyna</button>
+            <div class="bot-pick">
+              <span>Bilgisayara karşı oyna</span>
+              <div class="row bot-levels" id="bot-levels">
+                <button data-level="kolay">Kolay</button>
+                <button data-level="orta">Orta</button>
+                <button data-level="zor">Zor</button>
+              </div>
+            </div>
             <div class="divider">veya</div>
             <form id="join-form" class="row">
               <input id="join-code" maxlength="6" placeholder="Oda kodu" required autocomplete="off" />
@@ -75,6 +82,10 @@
             <ul id="invites" class="invites"></ul>
             <ul id="online-list" class="player-list"></ul>
             <p id="online-empty" class="muted">Şu an lobide başka oyuncu yok. Aynı ağdaki arkadaşların aşağıdaki adresi açıp katılabilir.</p>
+            <div id="lan-games" class="lan" hidden>
+              <span>Ağda bulunan oyunlar:</span>
+              <ul id="lan-game-list" class="lan-games"></ul>
+            </div>
             <div id="lan-box" class="lan" hidden>
               <span>Aynı ağdaki cihazlar için adres:</span>
               <div id="lan-links"></div>
@@ -136,6 +147,7 @@
                       <div id="finish-tools" class="result-card" hidden>
                         <strong id="result-title" class="result-title"></strong>
                         <span id="result-score" class="result-score"></span>
+                        <table id="result-stats" class="result-stats"></table>
                         <button id="rematch" class="primary">Rövanş</button>
                         <span id="rematch-status" class="muted"></span>
                         <button id="show-board" class="link">Rakip filoyu gör</button>

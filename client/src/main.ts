@@ -1,9 +1,11 @@
 import "@fontsource-variable/bricolage-grotesque";
 import "./styles.css";
-import type { LobbyPlayer, RoomView, ServerMessage } from "../../shared/protocol.js";
+import type { BotLevel, LobbyPlayer, RoomView, ServerMessage } from "../../shared/protocol.js";
 import {
   BOARD_SIZE,
   FLEET,
+  RADAR_COUNT,
+  TORPEDO_COUNT,
   radarArea,
   randomFleet,
   shipCells,
@@ -227,6 +229,13 @@ function renderLobby() {
   );
 }
 
+interface LanGame {
+  address: string;
+  port: number;
+  host: string;
+  online: number;
+}
+
 interface ServerInfo {
   addresses: string[];
   online: number;
@@ -254,6 +263,24 @@ async function refreshInfo() {
       );
       $("lan-box").hidden = false;
     }
+    const lan = (await (await fetch("/api/lan")).json()) as LanGame[];
+    $("lan-games").hidden = lan.length === 0;
+    $("lan-game-list").replaceChildren(
+      ...lan.map((g) => {
+        const li = document.createElement("li");
+        const label = document.createElement("span");
+        label.textContent = `${g.host} · ${g.online} oyuncu`;
+        const go = document.createElement("button");
+        go.className = "small primary";
+        go.textContent = "Bağlan";
+        go.onclick = () => {
+          const name = encodeURIComponent(myName);
+          location.href = `http://${g.address}:${g.port}/?isim=${name}`;
+        };
+        li.append(label, go);
+        return li;
+      }),
+    );
   } catch {
     dot.classList.add("off");
     text.textContent = "Sunucuya ulaşılamıyor.";
@@ -348,6 +375,12 @@ function toast(text: string) {
 
 // ---------- Name & lobby ----------
 
+// Another game on the network opened with ?isim=… keeps the player's name.
+const nameFromLink = new URLSearchParams(location.search).get("isim");
+if (nameFromLink && !localStorage.getItem("ab-name")) {
+  myName = nameFromLink.slice(0, 20);
+  localStorage.setItem("ab-name", myName);
+}
 $<HTMLInputElement>("name-input").value = myName;
 $("name-form").onsubmit = (e) => {
   e.preventDefault();
@@ -358,7 +391,9 @@ $("name-form").onsubmit = (e) => {
 };
 $("change-name").onclick = () => showScreen("name");
 $("create-room").onclick = () => conn.send({ type: "room:create" });
-$("play-bot").onclick = () => conn.send({ type: "room:bot" });
+document.querySelectorAll<HTMLButtonElement>("#bot-levels button").forEach((b) => {
+  b.onclick = () => conn.send({ type: "room:bot", level: b.dataset.level as BotLevel });
+});
 // Accepts a bare code or a pasted invite link (…?oda=KOD) and returns the code.
 function roomCodeFrom(text: string): string {
   const fromLink = text.match(/[?&]oda=([a-z0-9]+)/i)?.[1];
@@ -457,9 +492,11 @@ let lastShotCount = { mine: 0, theirs: 0 };
 /** The player closed the end-of-match card to look at the revealed enemy fleet. */
 let resultHidden = false;
 
+let stateAt = 0;
 function onRoomState(next: RoomView) {
   const prev = view;
   view = next;
+  stateAt = Date.now();
   if (!prev || prev.round !== next.round) {
     resetDraft();
     resultHidden = false;
@@ -765,12 +802,14 @@ function renderBoardStatus(v: RoomView) {
   const pill = $("turn-pill");
   pill.hidden = !myTurn;
   pill.textContent = "Sıra sende! Ateş et";
+  renderClock();
 
   const veil = $("board-veil");
   veil.hidden = !((playing && !myTurn) || (finished && !resultHidden));
   veil.className = finished ? `board-veil ${won ? "win" : "lose"}` : "board-veil";
   $("veil-wait").hidden = !playing;
   $("veil-wait-text").textContent = `${v.opponent?.name ?? "Rakip"} nişan alıyor…`;
+  renderStats(v);
 
   $("finish-tools").hidden = !finished;
   $("show-result").hidden = !(finished && resultHidden);
@@ -778,6 +817,59 @@ function renderBoardStatus(v: RoomView) {
     $("result-title").textContent = won ? "Kazandın! 🎉" : "Kaybettin";
     $("result-score").textContent = `Skor ${v.you.score} - ${v.opponent?.score ?? 0}`;
   }
+}
+
+function secondsLeft(): number | null {
+  if (!view || view.turnMsLeft === null) return null;
+  return Math.max(0, Math.ceil((view.turnMsLeft - (Date.now() - stateAt)) / 1000));
+}
+
+/** Counts the move timer down on the turn badge and the waiting veil. */
+function renderClock() {
+  const v = view;
+  const left = secondsLeft();
+  if (!v || left === null) return;
+  const myTurn = v.turn === "you";
+  $("turn-pill").textContent = `Sıra sende! Ateş et · ⏱ ${left} sn`;
+  $("turn-pill").classList.toggle("hurry", myTurn && left <= 10);
+  $("veil-wait-text").textContent = `${v.opponent?.name ?? "Rakip"} nişan alıyor… ⏱ ${left} sn`;
+}
+setInterval(renderClock, 250);
+
+/** End-of-match numbers for both sides, shown on the result card. */
+function renderStats(v: RoomView) {
+  if (v.phase !== "finished") return;
+  const side = (shots: RoomView["myShots"], w: RoomView["you"]["weapons"] | undefined) => {
+    const hits = shots.filter((s) => s.outcome !== "miss").length;
+    return [
+      String(shots.length),
+      String(hits),
+      shots.length ? `%${Math.round((hits / shots.length) * 100)}` : "-",
+      w ? `${RADAR_COUNT - w.radar}/${RADAR_COUNT}` : "-",
+      w ? `${TORPEDO_COUNT - w.torpedo}/${TORPEDO_COUNT}` : "-",
+    ];
+  };
+  const mine = side(v.myShots, v.you.weapons);
+  const theirs = side(v.shotsAtMe, v.opponent?.weapons);
+  const rows = ["Atış", "İsabet", "İsabet oranı", "Radar", "Torpido"];
+  const head = document.createElement("tr");
+  for (const t of ["", "Sen", v.opponent?.name ?? "Rakip"]) {
+    const th = document.createElement("th");
+    th.textContent = t;
+    head.append(th);
+  }
+  $("result-stats").replaceChildren(
+    head,
+    ...rows.map((label, i) => {
+      const tr = document.createElement("tr");
+      for (const t of [label, mine[i], theirs[i]]) {
+        const td = document.createElement("td");
+        td.textContent = t;
+        tr.append(td);
+      }
+      return tr;
+    }),
+  );
 }
 
 $("rematch").onclick = () => conn.send({ type: "rematch:request" });

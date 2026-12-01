@@ -11,3 +11,5 @@ services:
         value: 22
       - key: ELECTRON_SKIP_BINARY_DOWNLOAD
         value: "1"
+      - key: LAN_DISCOVERY
+        value: "0"

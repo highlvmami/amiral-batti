@@ -29,6 +29,7 @@ function room(over: Partial<RoomView> = {}): RoomView {
     you: player("Barbaros", 2),
     opponent: player("Turgut", 0),
     turn: null,
+    turnMsLeft: null,
     winner: "you",
     myFleet: null,
     shotsAtMe: [],

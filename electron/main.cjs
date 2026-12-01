@@ -39,6 +39,7 @@ function openWindow() {
     title: "Amiral Battı",
     backgroundColor: "#e8efee",
     autoHideMenuBar: true,
+    icon: path.join(__dirname, "..", "build", "icon.png"),
   });
   win.loadURL(baseUrl);
   win.webContents.setWindowOpenHandler(({ url }) => {

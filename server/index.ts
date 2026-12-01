@@ -8,6 +8,7 @@ import { WebSocketServer, type WebSocket } from "ws";
 import { ClientMessage, type ServerMessage } from "../shared/protocol.js";
 import { Invites, lobbyList, type Invite } from "./lobby.js";
 import { createBot } from "./bot.js";
+import { Discovery } from "./discovery.js";
 import { Room, type Player } from "./room.js";
 
 const PORT = Number(process.env.PORT ?? 3000);
@@ -110,7 +111,15 @@ const MIME: Record<string, string> = {
   ".woff2": "font/woff2",
 };
 
+const discovery = new Discovery(randomBytes(8).toString("hex"), PORT, () => [...players.values()].filter((p) => p.send).length);
+// Turned off where UDP broadcast makes no sense (e.g. a cloud host).
+if (process.env.LAN_DISCOVERY !== "0") discovery.start();
+
 const http = createServer(async (req, res) => {
+  if (req.url === "/api/lan") {
+    res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(discovery.list()));
+    return;
+  }
   if (req.url === "/api/info") {
     res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({
         addresses: lanAddresses(),
@@ -204,7 +213,7 @@ wss.on("connection", (ws: WebSocket) => {
         room?.leave(player);
         const vsBot = createRoom();
         vsBot.join(player);
-        vsBot.join(createBot());
+        vsBot.join(createBot(700, Math.random, msg.level));
         scheduleLobby();
         return;
       }

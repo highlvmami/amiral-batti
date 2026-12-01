@@ -15,7 +15,7 @@ export const ClientMessage = z.discriminatedUnion("type", [
   z.object({ type: z.literal("room:create") }),
   z.object({ type: z.literal("room:join"), code: z.string().trim().toUpperCase().length(6) }),
   z.object({ type: z.literal("room:leave") }),
-  z.object({ type: z.literal("room:bot") }),
+  z.object({ type: z.literal("room:bot"), level: z.enum(["kolay", "orta", "zor"]).default("orta") }),
   z.object({ type: z.literal("fleet:place"), fleet: z.array(placement).max(10) }),
   z.object({ type: z.literal("shot:fire"), x: coord, y: coord }),
   z.object({ type: z.literal("radar:use"), x: coord, y: coord }),
@@ -28,6 +28,8 @@ export const ClientMessage = z.discriminatedUnion("type", [
   z.object({ type: z.literal("lobby:decline"), id: z.string().max(32) }),
 ]);
 export type ClientMessage = z.infer<typeof ClientMessage>;
+
+export type BotLevel = "kolay" | "orta" | "zor";
 
 export type Phase = "waiting" | "placing" | "playing" | "finished";
 export type Side = "you" | "opponent";
@@ -75,6 +77,8 @@ export interface RoomView {
   you: PlayerView;
   opponent: PlayerView | null;
   turn: Side | null;
+  /** Milliseconds left for the current move, or null when nobody is moving. */
+  turnMsLeft: number | null;
   winner: Side | null;
   myFleet: Placement[] | null;
   shotsAtMe: ShotView[];
