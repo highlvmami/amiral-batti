@@ -88,6 +88,7 @@ async function checkForUpdate() {
   // AB_TEST_VERSION yalnızca CI'daki güncelleme testinde eski bir sürümü taklit etmek için kullanılır.
   const current = process.env.AB_TEST_VERSION || app.getVersion();
   const latest = await updater.latestRelease();
+  updater.logLine(logDir, `kontrol: bu sürüm ${current}, son sürüm ${latest ? latest.version : "alınamadı"}`);
   if (!latest || !updater.isNewer(current, latest.version)) return false;
   updater.logLine(logDir, `${current} -> ${latest.version} indiriliyor`);
   updating = true;

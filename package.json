@@ -1,5 +1,6 @@
 {
   "name": "amiral-batti",
+  "productName": "Amiral Battı",
   "version": "1.2.0",
   "description": "WebSocket ile gerçek zamanlı, tarayıcıda oynanan Amiral Battı",
   "scripts": {
