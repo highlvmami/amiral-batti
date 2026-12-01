@@ -42,4 +42,12 @@ describe("Otomatik güncelleme", () => {
     updater.cleanupOld(exe);
     expect(existsSync(`${exe}.old`)).toBe(false);
   });
+
+  it("değiştirme betiği Türkçe ve tırnaklı yolları güvenle taşır", () => {
+    const script = updater.swapScript("C:\\Kullanıcılar\\Ali'nin Masaüstü\\AmiralBatti.exe", "C:\\x\\yeni.exe", "C:\\log.txt");
+    expect(script).toContain("$target = 'C:\\Kullanıcılar\\Ali''nin Masaüstü\\AmiralBatti.exe'");
+    expect(script).toContain("Start-Process -FilePath $target -ArgumentList '--guncellendi'");
+    const decoded = Buffer.from(updater.encodePowerShell(script), "base64").toString("utf16le");
+    expect(decoded).toBe(script);
+  });
 });

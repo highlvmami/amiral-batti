@@ -82,6 +82,37 @@ function cleanupOld(exePath) {
   }
 }
 
+/** PowerShell için tek tırnaklı dize (içindeki ' iki kez yazılır). */
+function psQuote(text) {
+  return `'${String(text).replace(/'/g, "''")}'`;
+}
+
+/**
+ * Taşınabilir exe çalışırken kilitli kalır, kendi dosyasını değiştiremez. Bu yüzden değişimi
+ * uygulama kapandıktan sonra küçük bir PowerShell betiği yapar: exe serbest kalana kadar dener,
+ * yeni dosyayı yerine taşır ve oyunu yeniden açar. Betik -EncodedCommand (UTF-16) ile verilir,
+ * böylece Türkçe karakterli yollar kod sayfasına takılmaz.
+ */
+function swapScript(target, newFile, logFile) {
+  return [
+    "$ErrorActionPreference = 'Stop'",
+    `$target = ${psQuote(target)}`,
+    `$new = ${psQuote(newFile)}`,
+    `$log = ${psQuote(logFile)}`,
+    "function Log($t) { [IO.File]::AppendAllText($log, (Get-Date).ToUniversalTime().ToString('o') + ' ' + $t + [Environment]::NewLine, [Text.Encoding]::UTF8) }",
+    "$done = $false",
+    "for ($i = 0; $i -lt 90 -and -not $done; $i++) {",
+    "  try { Move-Item -LiteralPath $new -Destination $target -Force; $done = $true } catch { Start-Sleep -Milliseconds 700 }",
+    "}",
+    "if ($done) { Log 'yeni sürüm kuruldu, yeniden başlatılıyor'; Start-Process -FilePath $target -ArgumentList '--guncellendi' }",
+    "else { Log 'güncelleme başarısız: exe serbest kalmadı'; Start-Process -FilePath $target }",
+  ].join("\n");
+}
+
+function encodePowerShell(script) {
+  return Buffer.from(script, "utf16le").toString("base64");
+}
+
 function logLine(dir, text) {
   try {
     fs.mkdirSync(dir, { recursive: true });
@@ -91,4 +122,4 @@ function logLine(dir, text) {
   }
 }
 
-module.exports = { isNewer, latestRelease, download, swapExe, cleanupOld, logLine, REPO, ASSET };
+module.exports = { isNewer, latestRelease, download, swapExe, swapScript, encodePowerShell, psQuote, cleanupOld, logLine, REPO, ASSET };

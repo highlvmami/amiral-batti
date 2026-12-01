@@ -64,7 +64,6 @@ jobs:
           Get-Process | Where-Object { $_.ProcessName -like "*Amiral*" } | Stop-Process -Force -ErrorAction SilentlyContinue
           if (-not $ok) { throw "Güncelleme tamamlanmadı" }
           if ((Get-FileHash $exe).Hash -eq $before) { throw "Exe değişmedi" }
-          if (-not (Test-Path "$exe.old")) { throw "Eski exe yedeği yok" }
           Write-Host "Güncelleme başarılı"
 
       - uses: actions/upload-artifact@v4

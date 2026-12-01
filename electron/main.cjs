@@ -121,9 +121,13 @@ async function checkForUpdate() {
         show(pct);
       }
     });
-    updater.swapExe(exePath, dest);
-    updater.logLine(logDir, `${latest.version} kuruldu, yeniden başlatılıyor`);
-    spawn(exePath, ["--guncellendi"], { detached: true, stdio: "ignore" }).unref();
+    updater.logLine(logDir, `${latest.version} indirildi, uygulama kapanınca kurulacak`);
+    const script = updater.swapScript(exePath, dest, path.join(logDir, "guncelleme.log"));
+    spawn("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-EncodedCommand", updater.encodePowerShell(script)], {
+      detached: true,
+      stdio: "ignore",
+      windowsHide: true,
+    }).unref();
     app.exit(0);
     return true;
   } catch (err) {
