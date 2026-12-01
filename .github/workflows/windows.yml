@@ -1,0 +1,62 @@
+name: Windows sürümü
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Testler
+        run: npm test
+
+      - name: Tip kontrolü
+        run: npm run typecheck
+
+      - name: Exe paketle
+        run: npm run dist:win -- --publish never
+
+      - name: Uygulama açılıyor mu (sunucu yanıt veriyor mu)
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem "release/win-unpacked" -Filter "*.exe" | Select-Object -First 1
+          $p = Start-Process $exe.FullName -PassThru
+          $ok = $false
+          for ($i = 0; $i -lt 30 -and -not $ok; $i++) {
+            Start-Sleep -Seconds 1
+            try { $r = Invoke-WebRequest "http://localhost:3000/api/info" -UseBasicParsing; $ok = $r.StatusCode -eq 200 } catch {}
+          }
+          Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+          if (-not $ok) { throw "Uygulama sunucusu açılmadı" }
+          Write-Host "Sunucu yanıt verdi"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AmiralBatti-windows
+          path: release/AmiralBatti.exe
+
+      - name: Sürüm yayınla
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VER="v$(node -p "require('./package.json').version")"
+          if gh release view "$VER" >/dev/null 2>&1; then
+            gh release upload "$VER" release/AmiralBatti.exe --clobber
+          else
+            gh release create "$VER" release/AmiralBatti.exe --title "Amiral Battı $VER" --notes "Windows için tek dosya: AmiralBatti.exe (kurulum gerektirmez)."
+          fi

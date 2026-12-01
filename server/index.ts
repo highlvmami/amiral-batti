@@ -7,10 +7,12 @@ import { fileURLToPath } from "node:url";
 import { WebSocketServer, type WebSocket } from "ws";
 import { ClientMessage, type ServerMessage } from "../shared/protocol.js";
 import { Invites, lobbyList, type Invite } from "./lobby.js";
+import { createBot } from "./bot.js";
 import { Room, type Player } from "./room.js";
 
 const PORT = Number(process.env.PORT ?? 3000);
-const STATIC_DIR = fileURLToPath(new URL("../dist/client/", import.meta.url));
+// The desktop app passes the folder of the built client through STATIC_DIR.
+const STATIC_DIR = process.env.STATIC_DIR ?? fileURLToPath(new URL("../dist/client/", import.meta.url));
 const MAX_MESSAGES_PER_SECOND = 20;
 
 const players = new Map<string, Player>();
@@ -197,6 +199,15 @@ wss.on("connection", (ws: WebSocket) => {
         scheduleLobby();
         return;
       }
+      case "room:bot": {
+        dropInvites(player, "busy");
+        room?.leave(player);
+        const vsBot = createRoom();
+        vsBot.join(player);
+        vsBot.join(createBot());
+        scheduleLobby();
+        return;
+      }
       case "room:join": {
         const target = rooms.get(msg.code);
         if (!target) return fail("Bu kodla bir oda bulunamadı.");
@@ -257,6 +268,16 @@ wss.on("connection", (ws: WebSocket) => {
       }
       case "shot:fire": {
         const err = room ? room.fire(player, msg.x, msg.y) : "Odada değilsin.";
+        if (err) fail(err);
+        return;
+      }
+      case "radar:use": {
+        const err = room ? room.radar(player, msg.x, msg.y) : "Odada değilsin.";
+        if (err) fail(err);
+        return;
+      }
+      case "torpedo:fire": {
+        const err = room ? room.torpedo(player, msg.x, msg.y) : "Odada değilsin.";
         if (err) fail(err);
         return;
       }

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { BOARD_SIZE, type Placement, type ShotOutcome } from "./rules.js";
+import { BOARD_SIZE, type Cell, type Placement, type ShotOutcome } from "./rules.js";
 
 const coord = z.number().int().min(0).max(BOARD_SIZE - 1);
 
@@ -15,8 +15,11 @@ export const ClientMessage = z.discriminatedUnion("type", [
   z.object({ type: z.literal("room:create") }),
   z.object({ type: z.literal("room:join"), code: z.string().trim().toUpperCase().length(6) }),
   z.object({ type: z.literal("room:leave") }),
+  z.object({ type: z.literal("room:bot") }),
   z.object({ type: z.literal("fleet:place"), fleet: z.array(placement).max(10) }),
   z.object({ type: z.literal("shot:fire"), x: coord, y: coord }),
+  z.object({ type: z.literal("radar:use"), x: coord, y: coord }),
+  z.object({ type: z.literal("torpedo:fire"), x: coord, y: coord }),
   z.object({ type: z.literal("chat:send"), text: z.string().trim().min(1).max(300) }),
   z.object({ type: z.literal("rematch:request") }),
   z.object({ type: z.literal("lobby:challenge"), id: z.string().max(32) }),
@@ -35,6 +38,17 @@ export interface ShotView {
   outcome: ShotOutcome;
 }
 
+/** One radar use: the scanned 4x4 area and the ship cells found in it. */
+export interface ScanView {
+  area: Cell[];
+  found: Cell[];
+}
+
+export interface Weapons {
+  radar: number;
+  torpedo: number;
+}
+
 export interface ChatEntry {
   from: Side | "system";
   name: string;
@@ -48,6 +62,7 @@ export interface PlayerView {
   ready: boolean;
   wantsRematch: boolean;
   score: number;
+  weapons: Weapons;
 }
 
 /** Everything one player is allowed to see. Opponent ships stay hidden until the game ends. */
@@ -55,6 +70,8 @@ export interface RoomView {
   code: string;
   phase: Phase;
   round: number;
+  /** True when the opponent is the computer. */
+  vsBot: boolean;
   you: PlayerView;
   opponent: PlayerView | null;
   turn: Side | null;
@@ -62,6 +79,8 @@ export interface RoomView {
   myFleet: Placement[] | null;
   shotsAtMe: ShotView[];
   myShots: ShotView[];
+  myScans: ScanView[];
+  scansAtMe: ScanView[];
   enemySunk: Placement[];
   enemyFleet: Placement[] | null;
   chat: ChatEntry[];

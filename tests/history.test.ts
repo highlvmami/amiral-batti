@@ -18,13 +18,14 @@ function memoryStore(initial: Record<string, string> = {}) {
   };
 }
 
-const player = (name: string, score: number) => ({ name, connected: true, ready: true, wantsRematch: false, score });
+const player = (name: string, score: number) => ({ name, connected: true, ready: true, wantsRematch: false, score, weapons: { radar: 3, torpedo: 2 } });
 
 function room(over: Partial<RoomView> = {}): RoomView {
   return {
     code: "ABC123",
     phase: "finished",
     round: 2,
+    vsBot: false,
     you: player("Barbaros", 2),
     opponent: player("Turgut", 0),
     turn: null,
@@ -35,6 +36,8 @@ function room(over: Partial<RoomView> = {}): RoomView {
       { x: 0, y: 0, outcome: "miss" },
       { x: 1, y: 0, outcome: "hit" },
     ],
+    myScans: [],
+    scansAtMe: [],
     enemySunk: [],
     enemyFleet: null,
     chat: [],

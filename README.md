@@ -2,6 +2,8 @@
 
 WebSocket ile gerçek zamanlı, tarayıcıda iki kişilik Amiral Battı.
 
+**Windows için indir:** [AmiralBatti.exe](https://github.com/highlvmami/amiral-batti/releases/latest/download/AmiralBatti.exe) (tek dosya, kurulum gerektirmez)
+
 **Canlı demo:** https://amiral-batti-h2mx.onrender.com (kurulum gerekmez; ücretsiz planda bir süre kullanılmayınca uyur, ilk açılış yarım dakika sürebilir)
 
 ![Maç ekranı](docs/screenshots/mac.png)
@@ -9,6 +11,9 @@ WebSocket ile gerçek zamanlı, tarayıcıda iki kişilik Amiral Battı.
 ## Özellikler
 
 - 10x10 tahta, 4 gemi: Uçak Gemisi (5), Muhrip (4), Denizaltı (3), Hücumbot (2)
+- **Bilgisayara karşı mod:** Lobide "Bilgisayara karşı oyna". Bilgisayar yalnızca kendi gördüklerine göre oynar (isabet aldığı geminin çevresini hedefler, radar ve torpidoyu kendisi kullanır)
+- **Ağ üzerinden insana karşı mod:** WebSocket soketi üzerinden, oda kodu / davet linki veya LAN lobisi ile
+- **Özel silahlar:** her oyuncunun her turda 3 **radar** (4x4 alanı tarar, gemi olan kareleri gösterir) ve 2 **torpido** (3x3 alandaki tüm karelere ateş eder) hakkı vardır. Atış, radar ve torpido hamle sayılır; hamleden sonra sıra rakibe geçer
 - Gemileri elle yerleştirme (tıkla, R ile döndür, yerleşmiş gemiye tıklayıp taşı) veya **rastgele diz**
 - Oda kodu ve davet linki (`?oda=KOD`) ile arkadaşınla oyna
 - **LAN lobisi:** Aynı ağdaki oyuncular lobide "Çevrimiçi oyuncular" listesinde görünür (müsait / maçta), birbirine **meydan okuyup** eşleşir. Davetler 30 saniye geçerlidir; iptal edilebilir veya reddedilebilir
@@ -37,6 +42,20 @@ WebSocket ile gerçek zamanlı, tarayıcıda iki kişilik Amiral Battı.
 | Ayarlar | Telefonda giriş |
 | --- | --- |
 | ![Ayarlar sekmesi](docs/screenshots/ayarlar.png) | <img src="docs/screenshots/giris-mobil.png" alt="Telefonda giriş ekranı" width="260"> |
+
+## Masaüstü (Windows .exe)
+
+`AmiralBatti.exe` açıldığında oyun sunucusunu kendi içinde başlatır ve oyunu pencerede açar.
+
+- **Bilgisayara karşı:** isim gir, "Bilgisayara karşı oyna".
+- **Aynı bilgisayarda iki kişi:** menüden *Oyun > Yeni oyuncu penceresi* (Ctrl+N) ile ikinci oyuncu penceresi aç.
+- **Ağ üzerinden iki bilgisayar:** bir bilgisayarda exe'yi aç, lobide yazan `http://192.168.x.x:3000` adresini diğer bilgisayarda tarayıcıda aç ya da exe'yi `AmiralBatti.exe --sunucu 192.168.x.x` ile başlat. Windows güvenlik duvarı sorarsa izin ver.
+
+Exe, `main` dalına her push'ta GitHub Actions (`.github/workflows/windows.yml`) ile Windows'ta derlenir, testlerden ve açılış kontrolünden geçer, Releases'a yüklenir. Yerelde: `npm run dist:win`.
+
+## Test dokümanı
+
+`docs/AmiralBatti_Test_Senaryolari.docx`: radar, torpido ve bilgisayara karşı mod için 3 test case.
 
 ## Çalıştırma
 
@@ -72,12 +91,15 @@ npm start          # http://localhost:3000 hem sayfayı hem WebSocket'i sunar
 | `npm start` | Derlenmiş oyunu `PORT` (varsayılan 3000) üzerinde sunar |
 | `npm test` | Oyun kuralları ve oda testleri (Vitest) |
 | `npm run typecheck` | TypeScript tip kontrolü |
+| `npm run desktop` | Masaüstü sürümünü (Electron) çalıştırır |
+| `npm run dist:win` | Windows için `release/AmiralBatti.exe` üretir |
 
 ## Yapı
 
 ```
 shared/   Kurallar (gemiler, yerleştirme, atış) ve WebSocket protokolü (Zod)
-server/   HTTP + WebSocket sunucusu, oda/oyun durumu
+server/   HTTP + WebSocket sunucusu, oda/oyun durumu, bilgisayar rakip (bot.ts)
+electron/ Masaüstü (Windows .exe) kabuğu
 client/   Vite ile derlenen arayüz (TypeScript, framework yok)
 tests/    Birim testleri
 docs/     README ekran görüntüleri

@@ -1159,3 +1159,57 @@ main {
     transition: none !important;
   }
 }
+
+/* ---------- Special weapons ---------- */
+.weapon-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 24px;
+}
+.weapon-bar[hidden] {
+  display: none;
+}
+.weapon {
+  padding: 6px 10px;
+  font-size: 0.9rem;
+}
+.weapon b {
+  display: inline-block;
+  min-width: 1.2em;
+  margin-left: 2px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+.weapon.active {
+  background: var(--accent);
+  color: var(--accent-ink);
+  border-color: var(--accent);
+}
+.weapon.active b {
+  background: color-mix(in srgb, var(--accent-ink) 22%, transparent);
+}
+.weapon:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.weapon-hint {
+  flex-basis: 100%;
+  font-size: 0.82rem;
+}
+.cell.scanned {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+.cell.radar-ship:not(.shot)::after {
+  content: "";
+  position: absolute;
+  inset: 28%;
+  border-radius: 50%;
+  border: 2px dashed var(--hit);
+}
+.board.clickable .cell.aim {
+  background: color-mix(in srgb, var(--accent) 35%, transparent);
+  box-shadow: inset 0 0 0 2px var(--accent);
+}

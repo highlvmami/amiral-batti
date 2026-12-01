@@ -4,8 +4,10 @@ import type { LobbyPlayer, RoomView, ServerMessage } from "../../shared/protocol
 import {
   BOARD_SIZE,
   FLEET,
+  radarArea,
   randomFleet,
   shipCells,
+  torpedoArea,
   validatePartial,
   type Orientation,
   type Placement,
@@ -356,6 +358,7 @@ $("name-form").onsubmit = (e) => {
 };
 $("change-name").onclick = () => showScreen("name");
 $("create-room").onclick = () => conn.send({ type: "room:create" });
+$("play-bot").onclick = () => conn.send({ type: "room:bot" });
 // Accepts a bare code or a pasted invite link (…?oda=KOD) and returns the code.
 function roomCodeFrom(text: string): string {
   const fromLink = text.match(/[?&]oda=([a-z0-9]+)/i)?.[1];
@@ -485,7 +488,8 @@ function onRoomState(next: RoomView) {
 function renderRoom() {
   if (!view) return;
   const v = view;
-  $("room-code").textContent = v.code;
+  $("room-code").textContent = v.vsBot ? "Bilgisayara karşı" : v.code;
+  $("copy-link").hidden = v.vsBot;
   renderScoreboard(v);
   renderBanner(v);
 
@@ -667,6 +671,7 @@ function renderMyBoard(v: RoomView, placing: boolean) {
     }
   }
   for (const d of ships) if (d.state === "sunk") for (const [x, y] of shipCells(d.p)) mark(classes, x, y, "sunk");
+  for (const scan of v.scansAtMe) for (const [x, y] of scan.area) mark(classes, x, y, "scanned");
   shotMarks(classes, v.shotsAtMe);
   buildBoard($("my-board"), classes, ships, {
     clickable: placing,
@@ -680,21 +685,71 @@ function renderMyBoard(v: RoomView, placing: boolean) {
   });
 }
 
+type Weapon = "fire" | "radar" | "torpedo";
+let weapon: Weapon = "fire";
+let aim: [number, number] | null = null;
+
+const WEAPON_HINT: Record<Weapon, string> = {
+  fire: "Tek kareye ateş et.",
+  radar: "4x4 alanı tara: gemi olan kareler işaretlenir.",
+  torpedo: "3x3 alandaki tüm karelere ateş et.",
+};
+
+function aimArea(x: number, y: number): [number, number][] {
+  if (weapon === "radar") return radarArea(x, y);
+  if (weapon === "torpedo") return torpedoArea(x, y);
+  return [[x, y]];
+}
+
+function renderWeapons(v: RoomView) {
+  const w = v.you.weapons;
+  if (weapon === "radar" && w.radar <= 0) weapon = "fire";
+  if (weapon === "torpedo" && w.torpedo <= 0) weapon = "fire";
+  $("weapon-bar").hidden = v.phase !== "playing";
+  $("radar-left").textContent = `${w.radar}`;
+  $("torpedo-left").textContent = `${w.torpedo}`;
+  const opp = v.opponent?.weapons;
+  $("weapon-hint").textContent =
+    WEAPON_HINT[weapon] + (opp ? ` Rakipte ${opp.radar} radar, ${opp.torpedo} torpido kaldı.` : "");
+  document.querySelectorAll<HTMLButtonElement>("#weapon-bar .weapon").forEach((b) => {
+    const kind = b.dataset.weapon as Weapon;
+    b.classList.toggle("active", kind === weapon);
+    b.disabled = (kind === "radar" && w.radar <= 0) || (kind === "torpedo" && w.torpedo <= 0);
+    b.onclick = () => {
+      weapon = kind;
+      renderRoom();
+    };
+  });
+}
+
 function renderEnemyBoard(v: RoomView) {
   if (v.phase !== "playing" && v.phase !== "finished") return;
+  renderWeapons(v);
   const classes: CellClass = {};
   const sunkTypes = new Set(v.enemySunk.map((p) => p.type));
   const visible = v.enemyFleet ?? v.enemySunk;
   const ships: DrawnShip[] = visible.map((p) => ({ p, state: sunkTypes.has(p.type) ? "sunk" : "normal" }));
+  for (const scan of v.myScans) {
+    for (const [x, y] of scan.area) mark(classes, x, y, "scanned");
+    for (const [x, y] of scan.found) mark(classes, x, y, "radar-ship");
+  }
   for (const p of v.enemySunk) for (const [x, y] of shipCells(p)) mark(classes, x, y, "sunk");
   shotMarks(classes, v.myShots);
-  $("enemy-title").textContent = v.opponent ? `${v.opponent.name} filosu` : "Rakip sular";
   const myTurn = v.phase === "playing" && v.turn === "you";
+  if (myTurn && aim) for (const [x, y] of aimArea(aim[0], aim[1])) mark(classes, x, y, "aim");
+  $("enemy-title").textContent = v.opponent ? `${v.opponent.name} filosu` : "Rakip sular";
   buildBoard($("enemy-board"), classes, ships, {
     clickable: myTurn,
     onClick: (x, y) => {
-      if (v.myShots.some((s) => s.x === x && s.y === y)) return;
-      conn.send({ type: "shot:fire", x, y });
+      if (weapon === "radar") conn.send({ type: "radar:use", x, y });
+      else if (weapon === "torpedo") conn.send({ type: "torpedo:fire", x, y });
+      else if (!v.myShots.some((s) => s.x === x && s.y === y)) conn.send({ type: "shot:fire", x, y });
+      else return;
+      weapon = "fire";
+    },
+    onHover: (c) => {
+      aim = c;
+      renderEnemyBoard(v);
     },
   });
 }

@@ -1,13 +1,16 @@
 {
   "name": "amiral-batti",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "WebSocket ile gerçek zamanlı, tarayıcıda oynanan Amiral Battı",
   "scripts": {
     "dev": "concurrently -n sunucu,istemci -c blue,green \"tsx watch server/index.ts\" \"vite\"",
     "build": "vite build",
     "start": "tsx server/index.ts",
     "typecheck": "tsc",
-    "test": "vitest run"
+    "test": "vitest run",
+    "build:server": "esbuild server/index.ts --bundle --platform=node --format=cjs --target=node20 --outfile=dist/server/server.cjs --external:bufferutil --external:utf-8-validate --log-level=error",
+    "desktop": "npm run build && npm run build:server && electron .",
+    "dist:win": "npm run build && npm run build:server && electron-builder --win portable"
   },
   "license": "MIT",
   "dependencies": {
@@ -20,6 +23,9 @@
     "@types/node": "^26.6.3",
     "@types/ws": "^8.18.2",
     "concurrently": "^10.0.5",
+    "electron": "^45.5.0",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.28.2",
     "typescript": "^7.0.2",
     "vite": "^8.3.1",
     "vitest": "^5.0.3"
@@ -28,5 +34,27 @@
   "type": "module",
   "engines": {
     "node": ">=20"
+  },
+  "main": "electron/main.cjs",
+  "author": "highlvmami",
+  "build": {
+    "appId": "com.highlvmami.amiralbatti",
+    "productName": "Amiral Battı",
+    "files": [
+      "electron/**",
+      "dist/**",
+      "package.json",
+      "!node_modules/**"
+    ],
+    "directories": {
+      "output": "release"
+    },
+    "win": {
+      "target": "portable",
+      "artifactName": "AmiralBatti.exe"
+    },
+    "portable": {
+      "artifactName": "AmiralBatti.exe"
+    }
   }
 }

@@ -137,3 +137,36 @@ export class Board {
     };
   }
 }
+
+/** Special weapons each player gets per round. */
+export const RADAR_COUNT = 3;
+export const TORPEDO_COUNT = 2;
+export const RADAR_SIZE = 4;
+export const TORPEDO_SIZE = 3;
+
+const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), hi);
+
+/** The 4x4 area a radar scans. (x, y) is the top-left cell, pulled back inside the board when needed. */
+export function radarArea(x: number, y: number): Cell[] {
+  const left = clamp(x, 0, BOARD_SIZE - RADAR_SIZE);
+  const top = clamp(y, 0, BOARD_SIZE - RADAR_SIZE);
+  const cells: Cell[] = [];
+  for (let dy = 0; dy < RADAR_SIZE; dy++) for (let dx = 0; dx < RADAR_SIZE; dx++) cells.push([left + dx, top + dy]);
+  return cells;
+}
+
+/** The 3x3 area a torpedo hits. (x, y) is the centre, pulled back inside the board when needed. */
+export function torpedoArea(x: number, y: number): Cell[] {
+  const half = Math.floor(TORPEDO_SIZE / 2);
+  const cx = clamp(x, half, BOARD_SIZE - 1 - half);
+  const cy = clamp(y, half, BOARD_SIZE - 1 - half);
+  const cells: Cell[] = [];
+  for (let dy = -half; dy <= half; dy++) for (let dx = -half; dx <= half; dx++) cells.push([cx + dx, cy + dy]);
+  return cells;
+}
+
+/** Cells of `area` that hold a ship (hit or not). */
+export function scanCells(fleet: Placement[], area: Cell[]): Cell[] {
+  const ships = new Set(fleet.flatMap((p) => shipCells(p).map(([x, y]) => `${x},${y}`)));
+  return area.filter(([x, y]) => ships.has(`${x},${y}`));
+}

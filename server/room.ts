@@ -1,5 +1,15 @@
-import { Board, shipCells, validateFleet, type Placement } from "../shared/rules.js";
-import type { ChatEntry, Phase, RoomView, ServerMessage, ShotView, Side } from "../shared/protocol.js";
+import {
+  Board,
+  RADAR_COUNT,
+  TORPEDO_COUNT,
+  radarArea,
+  scanCells,
+  shipCells,
+  torpedoArea,
+  validateFleet,
+  type Placement,
+} from "../shared/rules.js";
+import type { ChatEntry, Phase, RoomView, ScanView, ServerMessage, ShotView, Side, Weapons } from "../shared/protocol.js";
 
 export const FORFEIT_MS = 60_000;
 const CHAT_LIMIT = 100;
@@ -11,12 +21,16 @@ export interface Player {
   name: string;
   send: ((msg: ServerMessage) => void) | null;
   room: Room | null;
+  /** Computer opponent; leaves with the last human. */
+  bot?: boolean;
 }
 
 interface Seat {
   player: Player;
   board: Board | null;
   shots: ShotView[];
+  scans: ScanView[];
+  weapons: Weapons;
   score: number;
   wantsRematch: boolean;
   forfeitTimer: ReturnType<typeof setTimeout> | null;
@@ -52,7 +66,7 @@ export class Room {
   join(player: Player): string | null {
     if (this.has(player)) return null;
     if (this.isFull) return "Oda dolu.";
-    this.seats.push({ player, board: null, shots: [], score: 0, wantsRematch: false, forfeitTimer: null });
+    this.seats.push({ player, board: null, shots: [], scans: [], weapons: fullWeapons(), score: 0, wantsRematch: false, forfeitTimer: null });
     player.room = this;
     this.system(`${player.name} odaya katıldı.`);
     if (this.isFull) this.startRound();
@@ -67,6 +81,10 @@ export class Room {
     if (seat.forfeitTimer) clearTimeout(seat.forfeitTimer);
     this.seats.splice(idx, 1);
     player.room = null;
+    if (this.seats.every((s) => s.player.bot)) {
+      for (const s of this.seats) s.player.room = null;
+      this.seats = [];
+    }
     if (this.seats.length === 0) {
       this.onEmpty(this);
       return;
@@ -76,6 +94,8 @@ export class Room {
     rest.score = 0;
     rest.board = null;
     rest.shots = [];
+    rest.scans = [];
+    rest.weapons = fullWeapons();
     rest.wantsRematch = false;
     this.phase = "waiting";
     this.round = 0;
@@ -125,22 +145,70 @@ export class Room {
     return null;
   }
 
-  fire(player: Player, x: number, y: number): string | null {
+  /** Checks that `player` may act now; returns their seat index or an error message. */
+  private actor(player: Player): number | string {
     const idx = this.seatIndex(player);
     if (idx < 0) return "Odada değilsin.";
     if (this.phase !== "playing") return "Oyun devam etmiyor.";
     if (idx !== this.turnIndex) return "Sıra sende değil.";
+    return idx;
+  }
+
+  fire(player: Player, x: number, y: number): string | null {
+    const idx = this.actor(player);
+    if (typeof idx === "string") return idx;
     const target = this.seats[1 - idx].board!;
     if (target.hasShot(x, y)) return "Bu kareye zaten ateş ettin.";
-    const result = target.receive(x, y);
-    this.seats[idx].shots.push({ x, y, outcome: result.outcome });
-    if (result.fleetDestroyed) {
-      this.finish(idx);
-    } else {
-      this.turnIndex = 1 - idx;
-    }
-    this.broadcast();
+    this.shoot(idx, x, y);
+    this.endTurn(idx);
     return null;
+  }
+
+  /** Radar scans a 4x4 area and reveals which of its cells hold a ship. Uses the turn. */
+  radar(player: Player, x: number, y: number): string | null {
+    const idx = this.actor(player);
+    if (typeof idx === "string") return idx;
+    const seat = this.seats[idx];
+    if (seat.weapons.radar <= 0) return "Radar hakkın kalmadı.";
+    seat.weapons.radar -= 1;
+    const area = radarArea(x, y);
+    const found = scanCells(this.seats[1 - idx].board!.fleet, area);
+    seat.scans.push({ area, found });
+    this.system(`${player.name} radar kullandı: ${found.length} gemi karesi tespit edildi.`);
+    this.endTurn(idx);
+    return null;
+  }
+
+  /** Torpedo fires at every untouched cell of a 3x3 area. Uses the turn. */
+  torpedo(player: Player, x: number, y: number): string | null {
+    const idx = this.actor(player);
+    if (typeof idx === "string") return idx;
+    const seat = this.seats[idx];
+    if (seat.weapons.torpedo <= 0) return "Torpido hakkın kalmadı.";
+    const target = this.seats[1 - idx].board!;
+    const cells = torpedoArea(x, y).filter(([cx, cy]) => !target.hasShot(cx, cy));
+    if (cells.length === 0) return "Bu alanın tamamına zaten ateş edildi.";
+    seat.weapons.torpedo -= 1;
+    let hits = 0;
+    for (const [cx, cy] of cells) {
+      if (this.shoot(idx, cx, cy) !== "miss") hits += 1;
+      if (this.phase !== "playing") break;
+    }
+    this.system(`${player.name} torpido attı: ${hits} isabet.`);
+    this.endTurn(idx);
+    return null;
+  }
+
+  private shoot(idx: number, x: number, y: number) {
+    const result = this.seats[1 - idx].board!.receive(x, y);
+    this.seats[idx].shots.push({ x, y, outcome: result.outcome });
+    if (result.fleetDestroyed) this.finish(idx);
+    return result.outcome;
+  }
+
+  private endTurn(idx: number): void {
+    if (this.phase === "playing") this.turnIndex = 1 - idx;
+    this.broadcast();
   }
 
   chatSend(player: Player, text: string): void {
@@ -169,6 +237,7 @@ export class Room {
       code: this.code,
       phase: this.phase,
       round: this.round,
+      vsBot: this.seats.some((s) => s.player.bot),
       you: this.playerView(me),
       opponent: opp ? this.playerView(opp) : null,
       turn: this.phase === "playing" ? side(this.turnIndex) : null,
@@ -176,6 +245,8 @@ export class Room {
       myFleet: me.board?.fleet ?? null,
       shotsAtMe,
       myShots: me.shots,
+      myScans: me.scans,
+      scansAtMe: opp?.scans ?? [],
       enemySunk: me.shots.flatMap((s) =>
         s.outcome === "sunk" && opp?.board
           ? opp.board.fleet.filter((p) => isShipAt(p, s.x, s.y))
@@ -198,6 +269,8 @@ export class Room {
     for (const s of this.seats) {
       s.board = null;
       s.shots = [];
+      s.scans = [];
+      s.weapons = fullWeapons();
       s.wantsRematch = false;
     }
   }
@@ -215,6 +288,7 @@ export class Room {
       ready: s.board !== null,
       wantsRematch: s.wantsRematch,
       score: s.score,
+      weapons: { ...s.weapons },
     };
   }
 
@@ -242,4 +316,8 @@ export class Room {
 
 function isShipAt(p: Placement, x: number, y: number): boolean {
   return shipCells(p).some(([cx, cy]) => cx === x && cy === y);
+}
+
+function fullWeapons(): Weapons {
+  return { radar: RADAR_COUNT, torpedo: TORPEDO_COUNT };
 }
