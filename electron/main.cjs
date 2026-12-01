@@ -122,12 +122,17 @@ async function checkForUpdate() {
       }
     });
     updater.logLine(logDir, `${latest.version} indirildi, uygulama kapanınca kurulacak`);
-    const script = updater.swapScript(exePath, dest, path.join(logDir, "guncelleme.log"));
-    spawn("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-EncodedCommand", updater.encodePowerShell(script)], {
-      detached: true,
-      stdio: "ignore",
-      windowsHide: true,
-    }).unref();
+    const logFile = path.join(logDir, "guncelleme.log");
+    const launcher = updater.launcherScript(updater.swapScript(exePath, dest, logFile));
+    const code = await new Promise((resolve) => {
+      const child = spawn("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-EncodedCommand", updater.encodePowerShell(launcher)], {
+        stdio: "ignore",
+        windowsHide: true,
+      });
+      child.on("error", () => resolve(-1));
+      child.on("exit", (c) => resolve(c));
+    });
+    if (code !== 0) throw new Error(`değiştirme betiği başlatılamadı (${code})`);
     app.exit(0);
     return true;
   } catch (err) {

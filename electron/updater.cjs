@@ -100,6 +100,7 @@ function swapScript(target, newFile, logFile) {
     `$new = ${psQuote(newFile)}`,
     `$log = ${psQuote(logFile)}`,
     "function Log($t) { [IO.File]::AppendAllText($log, (Get-Date).ToUniversalTime().ToString('o') + ' ' + $t + [Environment]::NewLine, [Text.Encoding]::UTF8) }",
+    "Log 'değiştirme betiği başladı'",
     "$done = $false",
     "for ($i = 0; $i -lt 90 -and -not $done; $i++) {",
     "  try { Move-Item -LiteralPath $new -Destination $target -Force; $done = $true } catch { Start-Sleep -Milliseconds 700 }",
@@ -113,6 +114,20 @@ function encodePowerShell(script) {
   return Buffer.from(script, "utf16le").toString("base64");
 }
 
+/**
+ * Değiştirme betiğini uygulamanın süreç ağacının dışında başlatan kısa betik. Taşınabilir exe
+ * uygulamayı bir iş nesnesi (job object) içinde çalıştırabilir; uygulama kapanınca içindeki her
+ * süreç de kapanır. Win32_Process.Create ile açılan süreç bu nesnenin dışında kalır.
+ */
+function launcherScript(swap) {
+  const cmd = `powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -EncodedCommand ${encodePowerShell(swap)}`;
+  return [
+    "$ErrorActionPreference = 'Stop'",
+    `$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = ${psQuote(cmd)} }`,
+    "if ($r.ReturnValue -ne 0) { exit 1 }",
+  ].join("\n");
+}
+
 function logLine(dir, text) {
   try {
     fs.mkdirSync(dir, { recursive: true });
@@ -122,4 +137,4 @@ function logLine(dir, text) {
   }
 }
 
-module.exports = { isNewer, latestRelease, download, swapExe, swapScript, encodePowerShell, psQuote, cleanupOld, logLine, REPO, ASSET };
+module.exports = { isNewer, latestRelease, download, swapExe, swapScript, launcherScript, encodePowerShell, psQuote, cleanupOld, logLine, REPO, ASSET };

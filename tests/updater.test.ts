@@ -50,4 +50,10 @@ describe("Otomatik güncelleme", () => {
     const decoded = Buffer.from(updater.encodePowerShell(script), "base64").toString("utf16le");
     expect(decoded).toBe(script);
   });
+
+  it("başlatıcı betik, değiştirme betiğini iş nesnesinin dışında açar", () => {
+    const launcher = updater.launcherScript("Write-Host 1");
+    expect(launcher).toContain("Win32_Process -MethodName Create");
+    expect(launcher).toContain(updater.encodePowerShell("Write-Host 1"));
+  });
 });

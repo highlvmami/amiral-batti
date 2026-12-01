@@ -60,6 +60,7 @@ jobs:
             Start-Sleep -Seconds 1
             if ((Test-Path $log) -and (Select-String -Path $log -Pattern "kuruldu" -Quiet)) { $ok = $true }
           }
+          Get-ChildItem $dir | ForEach-Object { "$($_.Name) $($_.Length)" }
           if (Test-Path $log) { Get-Content $log -Encoding utf8 } else { Get-ChildItem $env:APPDATA | Where-Object { $_.Name -like "*mira*" } | ForEach-Object { $_.FullName } }
           Get-Process | Where-Object { $_.ProcessName -like "*Amiral*" } | Stop-Process -Force -ErrorAction SilentlyContinue
           if (-not $ok) { throw "Güncelleme tamamlanmadı" }
