@@ -123,6 +123,7 @@ const http = createServer(async (req, res) => {
   if (req.url === "/api/info") {
     res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({
         addresses: lanAddresses(),
+        version: process.env.APP_VERSION ?? null,
         port: PORT,
         online: [...players.values()].filter((p) => p.send).length,
         rooms: rooms.size,

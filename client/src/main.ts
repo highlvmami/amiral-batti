@@ -240,6 +240,7 @@ interface ServerInfo {
   addresses: string[];
   online: number;
   rooms: number;
+  version: string | null;
 }
 
 async function refreshInfo() {
@@ -248,6 +249,10 @@ async function refreshInfo() {
   try {
     const info = (await (await fetch("/api/info")).json()) as ServerInfo;
     dot.classList.remove("off");
+    if (info.version) {
+      $("app-version").textContent = `Sürüm ${info.version} · açılışta güncellemeler otomatik kontrol edilir`;
+      $("app-version").hidden = false;
+    }
     text.textContent = info.online
       ? `${info.online} kaptan çevrimiçi, ${info.rooms} açık oda.`
       : "Şu an lobide kimse yok. İlk sen gir.";

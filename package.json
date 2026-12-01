@@ -1,6 +1,6 @@
 {
   "name": "amiral-batti",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "WebSocket ile gerçek zamanlı, tarayıcıda oynanan Amiral Battı",
   "scripts": {
     "dev": "concurrently -n sunucu,istemci -c blue,green \"tsx watch server/index.ts\" \"vite\"",

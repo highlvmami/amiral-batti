@@ -44,6 +44,29 @@ jobs:
           if (-not $ok) { throw "Uygulama sunucusu açılmadı" }
           Write-Host "Sunucu yanıt verdi"
 
+      - name: Otomatik güncelleme çalışıyor mu (Türkçe karakterli klasörde)
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP "Masaüstü Ödev ğüşıç"
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          Copy-Item release/AmiralBatti.exe (Join-Path $dir "AmiralBatti.exe")
+          $exe = Join-Path $dir "AmiralBatti.exe"
+          $before = (Get-FileHash $exe).Hash
+          $env:AB_TEST_VERSION = "0.0.1"
+          Start-Process $exe
+          $log = Join-Path $env:APPDATA "Amiral Battı/logs/guncelleme.log"
+          $ok = $false
+          for ($i = 0; $i -lt 120 -and -not $ok; $i++) {
+            Start-Sleep -Seconds 1
+            if ((Test-Path $log) -and (Select-String -Path $log -Pattern "kuruldu" -Quiet)) { $ok = $true }
+          }
+          if (Test-Path $log) { Get-Content $log -Encoding utf8 }
+          Get-Process | Where-Object { $_.ProcessName -like "*Amiral*" } | Stop-Process -Force -ErrorAction SilentlyContinue
+          if (-not $ok) { throw "Güncelleme tamamlanmadı" }
+          if ((Get-FileHash $exe).Hash -eq $before) { throw "Exe değişmedi" }
+          if (-not (Test-Path "$exe.old")) { throw "Eski exe yedeği yok" }
+          Write-Host "Güncelleme başarılı"
+
       - uses: actions/upload-artifact@v4
         with:
           name: AmiralBatti-windows

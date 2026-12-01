@@ -56,6 +56,8 @@ WebSocket ile gerçek zamanlı, tarayıcıda iki kişilik Amiral Battı.
 - **Aynı bilgisayarda iki kişi:** menüden *Oyun > Yeni oyuncu penceresi* (Ctrl+N) ile ikinci oyuncu penceresi aç.
 - **Ağ üzerinden iki bilgisayar:** iki bilgisayarda da exe'yi aç. Lobideki **"Ağda bulunan oyunlar"** listesinde diğer bilgisayarın oyunu kendiliğinden görünür, "Bağlan" ile katılırsın (UDP 41234 üzerinden duyuru). Liste boşsa lobide yazan `http://192.168.x.x:3000` adresini tarayıcıda aç ya da exe'yi `AmiralBatti.exe --sunucu 192.168.x.x` ile başlat. Windows güvenlik duvarı sorarsa izin ver.
 
+**Otomatik güncelleme:** exe her açılışta GitHub Releases'taki son sürüme bakar. Daha yeni bir sürüm varsa küçük bir pencerede ilerlemeyi göstererek indirir, kendini değiştirir ve yeni sürümle yeniden açılır. İnternet yoksa ya da bir hata olursa oyun normal şekilde açılır (günlük: `%APPDATA%\Amiral Battı\logs\guncelleme.log`). Ayarlar sekmesinde çalışan sürüm görünür.
+
 Exe, `main` dalına her push'ta GitHub Actions (`.github/workflows/windows.yml`) ile Windows'ta derlenir, testlerden ve açılış kontrolünden geçer, Releases'a yüklenir. Yerelde: `npm run dist:win`.
 
 ## Test dokümanı

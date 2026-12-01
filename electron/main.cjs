@@ -1,5 +1,7 @@
 // Masaüstü sürümü: oyun sunucusunu uygulamanın içinde başlatır ve arayüzü bir pencerede açar.
 const { app, BrowserWindow, Menu, shell } = require("electron");
+const { spawn } = require("node:child_process");
+const updater = require("./updater.cjs");
 const net = require("node:net");
 const path = require("node:path");
 
@@ -21,12 +23,20 @@ function portFree(port) {
 }
 
 async function startServer() {
+  // Güncellemeden sonra eski sürüm portu bırakana kadar bekle.
+  if (process.argv.includes("--guncellendi")) {
+    for (let i = 0; i < 20 && !(await portFree(PORT)); i++) await new Promise((r) => setTimeout(r, 500));
+  }
   // Aynı bilgisayarda ikinci pencere açılırsa çalışan sunucu kullanılır.
   if (!(await portFree(PORT))) return;
   process.env.PORT = String(PORT);
+  process.env.APP_VERSION = app.getVersion();
   process.env.STATIC_DIR = path.join(__dirname, "..", "dist", "client") + path.sep;
   require(path.join(__dirname, "..", "dist", "server", "server.cjs"));
 }
+
+/** Güncelleme penceresi kapanırken uygulamanın kapanmasını önler. */
+let updating = false;
 
 let baseUrl = `http://localhost:${PORT}`;
 
@@ -65,11 +75,72 @@ Menu.setApplicationMenu(
   ]),
 );
 
+/**
+ * Açılışta sürüm kontrolü. Yeni sürüm varsa küçük bir pencerede ilerlemeyi gösterip indirir,
+ * exe'yi değiştirir ve yeni sürümü başlatır. Herhangi bir hata olursa oyun normal açılır.
+ * Yalnızca paketlenmiş (taşınabilir) exe'de çalışır.
+ */
+async function checkForUpdate() {
+  const exePath = process.env.PORTABLE_EXECUTABLE_FILE;
+  if (!app.isPackaged || !exePath) return false;
+  const logDir = path.join(app.getPath("userData"), "logs");
+  updater.cleanupOld(exePath);
+  // AB_TEST_VERSION yalnızca CI'daki güncelleme testinde eski bir sürümü taklit etmek için kullanılır.
+  const current = process.env.AB_TEST_VERSION || app.getVersion();
+  const latest = await updater.latestRelease();
+  if (!latest || !updater.isNewer(current, latest.version)) return false;
+  updater.logLine(logDir, `${current} -> ${latest.version} indiriliyor`);
+  updating = true;
+
+  const win = new BrowserWindow({
+    width: 420,
+    height: 170,
+    resizable: false,
+    title: "Amiral Battı güncelleniyor",
+    autoHideMenuBar: true,
+    icon: path.join(__dirname, "..", "build", "icon.png"),
+  });
+  const show = (pct) =>
+    win.loadURL(
+      "data:text/html;charset=utf-8," +
+        encodeURIComponent(
+          `<body style="font-family:Segoe UI,sans-serif;background:#e8efee;color:#123;padding:18px">` +
+            `<b>Yeni sürüm bulundu: v${latest.version}</b><p>Güncelleniyor… %${pct}</p>` +
+            `<div style="height:10px;background:#cfdcdc;border-radius:5px"><div style="height:10px;width:${pct}%;background:#0e7c86;border-radius:5px"></div></div></body>`,
+        ),
+    );
+  show(0);
+  try {
+    const dest = path.join(path.dirname(exePath), `AmiralBatti-${latest.version}.exe`);
+    let last = -1;
+    await updater.download(latest.url, dest, (p) => {
+      const pct = Math.floor(p * 100);
+      if (pct >= last + 5) {
+        last = pct;
+        show(pct);
+      }
+    });
+    updater.swapExe(exePath, dest);
+    updater.logLine(logDir, `${latest.version} kuruldu, yeniden başlatılıyor`);
+    spawn(exePath, ["--guncellendi"], { detached: true, stdio: "ignore" }).unref();
+    app.exit(0);
+    return true;
+  } catch (err) {
+    updater.logLine(logDir, `güncelleme başarısız: ${err && err.message}`);
+    win.destroy();
+    return false;
+  }
+}
+
 app.whenReady().then(async () => {
+  if (await checkForUpdate()) return;
   const host = remoteHost();
   if (host) baseUrl = `http://${host}:${PORT}`;
   else await startServer();
   openWindow();
+  updating = false;
 });
 
-app.on("window-all-closed", () => app.quit());
+app.on("window-all-closed", () => {
+  if (!updating) app.quit();
+});
