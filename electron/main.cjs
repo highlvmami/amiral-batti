@@ -2,6 +2,7 @@
 const { app, BrowserWindow, Menu, shell } = require("electron");
 const { spawn } = require("node:child_process");
 const updater = require("./updater.cjs");
+const lan = require("./lan.cjs");
 const net = require("node:net");
 const path = require("node:path");
 
@@ -22,7 +23,10 @@ function portFree(port) {
   });
 }
 
+let ownServer = false;
+
 async function startServer() {
+  if (ownServer) return;
   // Güncellemeden sonra eski sürüm portu bırakana kadar bekle.
   if (process.argv.includes("--guncellendi")) {
     for (let i = 0; i < 20 && !(await portFree(PORT)); i++) await new Promise((r) => setTimeout(r, 500));
@@ -33,6 +37,53 @@ async function startServer() {
   process.env.APP_VERSION = app.getVersion();
   process.env.STATIC_DIR = path.join(__dirname, "..", "dist", "client") + path.sep;
   require(path.join(__dirname, "..", "dist", "server", "server.cjs"));
+  ownServer = true;
+}
+
+/** Ağda çalışan bir oyun varsa onun adresini, yoksa null döner. */
+async function findLanGame() {
+  if (!(await portFree(PORT))) return null; // bu bilgisayarda zaten açık: localhost'a bağlan
+  const heard = await lan.listen(2500 + Math.floor(Math.random() * 1000));
+  const host = lan.pickHost(heard);
+  return host ? `http://${host.address}:${host.port}` : null;
+}
+
+/** Bağlanılacak yeri seçer: ağdaki oyun, yoksa kendi sunucumuz. */
+async function chooseServer() {
+  const remote = remoteHost();
+  if (remote) return `http://${remote}:${PORT}`;
+  const found = await findLanGame();
+  if (found) return found;
+  await startServer();
+  return `http://localhost:${PORT}`;
+}
+
+async function reachable(url) {
+  try {
+    const res = await fetch(`${url}/api/info`, { signal: AbortSignal.timeout(2500) });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Başka bilgisayardaki sunucuya bağlıyken o bilgisayar oyunu kapatırsa yeni bir sunucu seçilir
+ * (gerekirse bu bilgisayar sunucu olur) ve pencereler oraya yeniden bağlanır.
+ */
+function watchServer() {
+  let misses = 0;
+  setInterval(async () => {
+    if (ownServer || remoteHost()) return;
+    if (await reachable(baseUrl)) {
+      misses = 0;
+      return;
+    }
+    if (++misses < 2) return;
+    misses = 0;
+    baseUrl = await chooseServer();
+    for (const w of BrowserWindow.getAllWindows()) w.loadURL(baseUrl);
+  }, 4000).unref();
 }
 
 /** Güncelleme penceresi kapanırken uygulamanın kapanmasını önler. */
@@ -40,7 +91,14 @@ let updating = false;
 
 let baseUrl = `http://localhost:${PORT}`;
 
-function openWindow() {
+const LOADING_PAGE =
+  "data:text/html;charset=utf-8," +
+  encodeURIComponent(
+    `<body style="font-family:Segoe UI,sans-serif;background:#e8efee;color:#0e4f56;display:grid;place-items:center;height:100vh;margin:0">` +
+      `<div style="text-align:center"><h2>Amiral Battı</h2><p>Aynı ağdaki oyuncular aranıyor…</p></div></body>`,
+  );
+
+function openWindow(url = baseUrl) {
   const win = new BrowserWindow({
     width: 1320,
     height: 900,
@@ -51,7 +109,7 @@ function openWindow() {
     autoHideMenuBar: true,
     icon: path.join(__dirname, "..", "build", "icon.png"),
   });
-  win.loadURL(baseUrl);
+  win.loadURL(url);
   win.webContents.setWindowOpenHandler(({ url }) => {
     shell.openExternal(url);
     return { action: "deny" };
@@ -144,10 +202,10 @@ async function checkForUpdate() {
 
 app.whenReady().then(async () => {
   if (await checkForUpdate()) return;
-  const host = remoteHost();
-  if (host) baseUrl = `http://${host}:${PORT}`;
-  else await startServer();
-  openWindow();
+  const win = openWindow(LOADING_PAGE);
+  baseUrl = await chooseServer();
+  win.loadURL(baseUrl);
+  watchServer();
   updating = false;
 });
 
