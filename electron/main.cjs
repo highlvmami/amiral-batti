@@ -1,5 +1,6 @@
 // Masaüstü sürümü: oyun sunucusunu uygulamanın içinde başlatır ve arayüzü bir pencerede açar.
-const { app, BrowserWindow, Menu, shell } = require("electron");
+const { app, BrowserWindow, Menu, shell, dialog } = require("electron");
+const fs = require("node:fs");
 const { spawn } = require("node:child_process");
 const updater = require("./updater.cjs");
 const lan = require("./lan.cjs");
@@ -24,6 +25,7 @@ function portFree(port) {
 }
 
 let ownServer = false;
+process.env.LAN_DISCOVERY = "1";
 
 async function startServer() {
   if (ownServer) return;
@@ -40,50 +42,92 @@ async function startServer() {
   ownServer = true;
 }
 
-/** Ağda çalışan bir oyun varsa onun adresini, yoksa null döner. */
-async function findLanGame() {
-  if (!(await portFree(PORT))) return null; // bu bilgisayarda zaten açık: localhost'a bağlan
-  const heard = await lan.listen(2500 + Math.floor(Math.random() * 1000));
-  const host = lan.pickHost(heard);
-  return host ? `http://${host.address}:${host.port}` : null;
-}
+const LOCAL = `http://localhost:${PORT}`;
 
-/** Bağlanılacak yeri seçer: ağdaki oyun, yoksa kendi sunucumuz. */
-async function chooseServer() {
-  const remote = remoteHost();
-  if (remote) return `http://${remote}:${PORT}`;
-  const found = await findLanGame();
-  if (found) return found;
-  await startServer();
-  return `http://localhost:${PORT}`;
-}
-
-async function reachable(url) {
+async function getJson(url) {
   try {
-    const res = await fetch(`${url}/api/info`, { signal: AbortSignal.timeout(2500) });
-    return res.ok;
+    const res = await fetch(url, { signal: AbortSignal.timeout(2500) });
+    return res.ok ? await res.json() : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Pencere bir maçın içindeyse (oda ekranı açık) onu başka sunucuya taşımayız. */
+async function inMatch(win) {
+  try {
+    return await win.webContents.executeJavaScript(`(() => { const r = document.getElementById("screen-room"); return !!r && !r.hidden; })()`);
   } catch {
     return false;
   }
 }
 
+async function playerName(win) {
+  try {
+    return (await win.webContents.executeJavaScript(`localStorage.getItem("ab-name") || ""`)) || "";
+  } catch {
+    return "";
+  }
+}
+
+function originOf(url) {
+  try {
+    return new URL(url).origin;
+  } catch {
+    return "";
+  }
+}
+
 /**
- * Başka bilgisayardaki sunucuya bağlıyken o bilgisayar oyunu kapatırsa yeni bir sunucu seçilir
- * (gerekirse bu bilgisayar sunucu olur) ve pencereler oraya yeniden bağlanır.
+ * Birkaç saniyede bir: bu bilgisayardaki sunucudan kendi kimliğini ve ağda duyulan sunucuları
+ * alır, lobi sunucusunu seçer ve maçta olmayan pencereleri oraya taşır. Lobi sunucusu kapanırsa
+ * listeden düşer ve herkes bir sonrakinde buluşur.
  */
-function watchServer() {
-  let misses = 0;
+function followLobby() {
   setInterval(async () => {
-    if (ownServer || remoteHost()) return;
-    if (await reachable(baseUrl)) {
-      misses = 0;
-      return;
+    if (remoteHost()) return;
+    const info = await getJson(`${LOCAL}/api/info`);
+    if (!info || !info.serverId) return;
+    const peers = (await getJson(`${LOCAL}/api/lan`)) || [];
+    const host = lan.pickHost({ id: info.serverId, local: true, port: PORT }, peers);
+    if (!host) return;
+    const target = lan.hostUrl(host);
+    baseUrl = target;
+    for (const win of BrowserWindow.getAllWindows()) {
+      const current = originOf(win.webContents.getURL());
+      if (current === originOf(target) || !current.startsWith("http")) continue;
+      // Bağlı olduğumuz sunucu hâlâ ayaktaysa ve maçtaysak bekle.
+      if ((await getJson(`${current}/api/info`)) && (await inMatch(win))) continue;
+      const name = await playerName(win);
+      win.loadURL(name ? `${target}/?isim=${encodeURIComponent(name)}` : target);
     }
-    if (++misses < 2) return;
-    misses = 0;
-    baseUrl = await chooseServer();
-    for (const w of BrowserWindow.getAllWindows()) w.loadURL(baseUrl);
-  }, 4000).unref();
+  }, 3000).unref();
+}
+
+/** İlk açılışta Windows güvenlik duvarına ağ oyunu için izin ister (bir kez, "Bir daha sorma" ile). */
+async function ensureFirewall(win) {
+  if (process.platform !== "win32" || !app.isPackaged) return;
+  const flag = path.join(app.getPath("userData"), "guvenlik-duvari-sorma");
+  if (fs.existsSync(flag) || (await lan.firewallRulesExist())) return;
+  const r = await dialog.showMessageBox(win, {
+    type: "question",
+    title: "Ağ üzerinden oyun",
+    message: "Aynı Wi-Fi'daki oyuncuların seni görebilmesi için Windows güvenlik duvarına izin verilsin mi?",
+    detail: "Yönetici izni istenecek. Yalnızca oyunun portları açılır (TCP 3000, UDP 41234).",
+    buttons: ["İzin ver", "Şimdi değil"],
+    defaultId: 0,
+    cancelId: 1,
+    checkboxLabel: "Bir daha sorma",
+  });
+  if (r.checkboxChecked) {
+    try {
+      fs.mkdirSync(path.dirname(flag), { recursive: true });
+      fs.writeFileSync(flag, "1");
+    } catch {
+      // önemli değil
+    }
+  }
+  if (r.response === 0) await lan.addFirewallRules();
 }
 
 /** Güncelleme penceresi kapanırken uygulamanın kapanmasını önler. */
@@ -202,10 +246,13 @@ async function checkForUpdate() {
 
 app.whenReady().then(async () => {
   if (await checkForUpdate()) return;
+  const remote = remoteHost();
+  if (remote) baseUrl = `http://${remote}:${PORT}`;
+  else await startServer();
   const win = openWindow(LOADING_PAGE);
-  baseUrl = await chooseServer();
   win.loadURL(baseUrl);
-  watchServer();
+  followLobby();
+  ensureFirewall(win);
   updating = false;
 });
 

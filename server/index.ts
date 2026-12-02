@@ -124,6 +124,7 @@ const http = createServer(async (req, res) => {
     res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({
         addresses: lanAddresses(),
         version: process.env.APP_VERSION ?? null,
+        serverId: discovery.id,
         port: PORT,
         online: [...players.values()].filter((p) => p.send).length,
         rooms: rooms.size,
@@ -220,7 +221,7 @@ wss.on("connection", (ws: WebSocket) => {
       }
       case "room:join": {
         const target = rooms.get(msg.code);
-        if (!target) return fail("Bu kodla bir oda bulunamadı.");
+        if (!target) return fail("Bu kodla bir oda bulunamadı. Arkadaşın listede görünüyorsa ona doğrudan meydan okuyabilirsin.");
         if (target === room) return;
         if (target.isFull) return fail("Oda dolu.");
         dropInvites(player, "busy");

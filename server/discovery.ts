@@ -1,5 +1,5 @@
 import { createSocket, type Socket } from "node:dgram";
-import { hostname } from "node:os";
+import { hostname, networkInterfaces } from "node:os";
 
 /** UDP port every game server announces itself on, so others on the same network can find it. */
 export const DISCOVERY_PORT = 41234;
@@ -7,6 +7,7 @@ const ANNOUNCE_MS = 2000;
 const STALE_MS = 7000;
 
 export interface LanGame {
+  id: string;
   address: string;
   port: number;
   host: string;
@@ -37,7 +38,7 @@ export class Discovery {
   private peers = new Map<string, LanGame & { seen: number }>();
 
   constructor(
-    private readonly id: string,
+    readonly id: string,
     private readonly port: number,
     private readonly online: () => number,
   ) {}
@@ -49,13 +50,16 @@ export class Discovery {
     socket.on("message", (data, rinfo) => {
       const b = parseBeacon(data.toString());
       if (!b || b.id === this.id) return;
-      this.peers.set(`${rinfo.address}:${b.port}`, { address: rinfo.address, port: b.port, host: b.host, online: b.online, seen: Date.now() });
+      this.peers.set(b.id, { id: b.id, address: rinfo.address, port: b.port, host: b.host, online: b.online, seen: Date.now() });
     });
     socket.bind(DISCOVERY_PORT, () => {
       socket.setBroadcast(true);
       const announce = () => {
         const beacon: Beacon = { app: "amiral-batti", id: this.id, port: this.port, host: hostname(), online: this.online() };
-        socket.send(JSON.stringify(beacon), DISCOVERY_PORT, "255.255.255.255", () => {});
+        const text = JSON.stringify(beacon);
+        // Windows sends 255.255.255.255 out of a single adapter (often a VirtualBox/VPN one),
+        // so also send to every adapter's own broadcast address.
+        for (const target of broadcastAddresses()) socket.send(text, DISCOVERY_PORT, target, () => {});
       };
       announce();
       setInterval(announce, ANNOUNCE_MS).unref();
@@ -73,8 +77,22 @@ export class Discovery {
     const out: LanGame[] = [];
     for (const [k, p] of this.peers) {
       if (now - p.seen > STALE_MS) this.peers.delete(k);
-      else out.push({ address: p.address, port: p.port, host: p.host, online: p.online });
+      else out.push({ id: p.id, address: p.address, port: p.port, host: p.host, online: p.online });
     }
     return out;
   }
+}
+
+/** "192.168.1.255" style broadcast address of every IPv4 adapter, plus the global one. */
+export function broadcastAddresses(): string[] {
+  const out = new Set<string>(["255.255.255.255"]);
+  for (const list of Object.values(networkInterfaces())) {
+    for (const i of list ?? []) {
+      if (i.family !== "IPv4" || i.internal) continue;
+      const ip = i.address.split(".").map(Number);
+      const mask = i.netmask.split(".").map(Number);
+      out.add(ip.map((b, k) => (b & mask[k]) | (~mask[k] & 255)).join("."));
+    }
+  }
+  return [...out];
 }
