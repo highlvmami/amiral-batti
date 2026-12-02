@@ -73,12 +73,24 @@ function swapExe(exePath, newFile) {
   return old;
 }
 
-/** Önceki güncellemeden kalan ".old" dosyasını siler (artık kilitli değil). */
+/** Önceki güncellemelerden kalan dosyaları siler: ".old" ve yarım kalmış "AmiralBatti-x.y.z.exe(.part)". */
 function cleanupOld(exePath) {
+  const dir = path.dirname(exePath);
+  const self = path.basename(exePath).toLowerCase();
+  let names = [];
   try {
-    fs.rmSync(`${exePath}.old`, { force: true });
+    names = fs.readdirSync(dir);
   } catch {
-    // Eski süreç hâlâ kapanıyor olabilir; bir sonraki açılışta silinir.
+    return;
+  }
+  for (const name of names) {
+    const leftover = name === `${path.basename(exePath)}.old` || /^AmiralBatti-\d+\.\d+\.\d+\.exe(\.part)?$/i.test(name);
+    if (!leftover || name.toLowerCase() === self) continue;
+    try {
+      fs.rmSync(path.join(dir, name), { force: true });
+    } catch {
+      // Kilitliyse bir sonraki açılışta silinir.
+    }
   }
 }
 
@@ -93,7 +105,7 @@ function psQuote(text) {
  * yeni dosyayı yerine taşır ve oyunu yeniden açar. Betik -EncodedCommand (UTF-16) ile verilir,
  * böylece Türkçe karakterli yollar kod sayfasına takılmaz.
  */
-function swapScript(target, newFile, logFile) {
+function swapScript(target, newFile, logFile, relaunch = true) {
   return [
     "$ErrorActionPreference = 'Stop'",
     `$target = ${psQuote(target)}`,
@@ -105,8 +117,12 @@ function swapScript(target, newFile, logFile) {
     "for ($i = 0; $i -lt 90 -and -not $done; $i++) {",
     "  try { Move-Item -LiteralPath $new -Destination $target -Force; $done = $true } catch { Start-Sleep -Milliseconds 700 }",
     "}",
-    "if ($done) { Log 'yeni sürüm kuruldu, yeniden başlatılıyor'; Start-Process -FilePath $target -ArgumentList '--guncellendi' }",
-    "else { Log 'güncelleme başarısız: exe serbest kalmadı'; Start-Process -FilePath $target }",
+    relaunch
+      ? "if ($done) { Log 'yeni sürüm kuruldu, yeniden başlatılıyor'; Start-Process -FilePath $target -ArgumentList '--guncellendi' }"
+      : "if ($done) { Log 'yeni sürüm kuruldu, bir sonraki açılışta kullanılacak' }",
+    relaunch
+      ? "else { Log 'güncelleme başarısız: exe serbest kalmadı'; Start-Process -FilePath $target }"
+      : "else { Log 'güncelleme başarısız: exe serbest kalmadı' }",
   ].join("\n");
 }
 

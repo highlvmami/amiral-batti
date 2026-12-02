@@ -55,8 +55,15 @@ jobs:
           $env:AB_TEST_VERSION = "0.0.1"
           Start-Process $exe
           $log = Join-Path $env:APPDATA "Amiral Battı/logs/guncelleme.log"
+          # Önce arka planda inmesini bekle, sonra oyunu normal kapat: kurulum kapanışta yapılır.
+          $got = $false
+          for ($i = 0; $i -lt 120 -and -not $got; $i++) {
+            Start-Sleep -Seconds 1
+            if ((Test-Path $log) -and (Select-String -Path $log -Pattern "indirildi" -Quiet)) { $got = $true }
+          }
+          Get-Process | Where-Object { $_.MainWindowHandle -ne 0 -and $_.ProcessName -like "*Amiral*" } | ForEach-Object { $_.CloseMainWindow() | Out-Null }
           $ok = $false
-          for ($i = 0; $i -lt 120 -and -not $ok; $i++) {
+          for ($i = 0; $i -lt 90 -and -not $ok; $i++) {
             Start-Sleep -Seconds 1
             if ((Test-Path $log) -and (Select-String -Path $log -Pattern "kuruldu" -Quiet)) { $ok = $true }
           }

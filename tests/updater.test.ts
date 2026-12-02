@@ -56,4 +56,24 @@ describe("Otomatik güncelleme", () => {
     expect(launcher).toContain("Win32_Process -MethodName Create");
     expect(launcher).toContain(updater.encodePowerShell("Write-Host 1"));
   });
+
+  it("kapanışta kurulumda oyunu yeniden açmaz", () => {
+    const script = updater.swapScript("C:\\a\\AmiralBatti.exe", "C:\\a\\AmiralBatti-1.5.0.exe", "C:\\l.txt", false);
+    expect(script).not.toContain("Start-Process");
+    expect(script).toContain("Move-Item");
+  });
+
+  it("yarım kalmış güncelleme dosyalarını temizler, kendi exe'sine dokunmaz", () => {
+    const dir = mkdtempSync(join(tmpdir(), "ab-"));
+    const exe = join(dir, "AmiralBatti.exe");
+    for (const n of ["AmiralBatti.exe", "AmiralBatti-1.4.0.exe.part", "AmiralBatti-1.3.0.exe", "AmiralBatti.exe.old", "baska.exe"]) {
+      writeFileSync(join(dir, n), "x", "utf-8");
+    }
+    updater.cleanupOld(exe);
+    expect(existsSync(exe)).toBe(true);
+    expect(existsSync(join(dir, "baska.exe"))).toBe(true);
+    expect(existsSync(join(dir, "AmiralBatti-1.4.0.exe.part"))).toBe(false);
+    expect(existsSync(join(dir, "AmiralBatti-1.3.0.exe"))).toBe(false);
+    expect(existsSync(join(dir, "AmiralBatti.exe.old"))).toBe(false);
+  });
 });

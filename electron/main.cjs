@@ -106,7 +106,7 @@ function followLobby() {
 
 /** İlk açılışta Windows güvenlik duvarına ağ oyunu için izin ister (bir kez, "Bir daha sorma" ile). */
 async function ensureFirewall(win) {
-  if (process.platform !== "win32" || !app.isPackaged) return;
+  if (process.platform !== "win32" || !app.isPackaged || process.env.AB_TEST_VERSION) return;
   const flag = path.join(app.getPath("userData"), "guvenlik-duvari-sorma");
   if (fs.existsSync(flag) || (await lan.firewallRulesExist())) return;
   const r = await dialog.showMessageBox(win, {
@@ -130,8 +130,6 @@ async function ensureFirewall(win) {
   if (r.response === 0) await lan.addFirewallRules();
 }
 
-/** Güncelleme penceresi kapanırken uygulamanın kapanmasını önler. */
-let updating = false;
 
 let baseUrl = `http://localhost:${PORT}`;
 
@@ -177,42 +175,29 @@ Menu.setApplicationMenu(
   ]),
 );
 
+/** İndirilmiş ve kapanışta kurulacak yeni sürüm. */
+let pendingUpdate = null;
+
+function setTitles(suffix) {
+  for (const w of BrowserWindow.getAllWindows()) w.setTitle(suffix ? `Amiral Battı · ${suffix}` : "Amiral Battı");
+}
+
 /**
- * Açılışta sürüm kontrolü. Yeni sürüm varsa küçük bir pencerede ilerlemeyi gösterip indirir,
- * exe'yi değiştirir ve yeni sürümü başlatır. Herhangi bir hata olursa oyun normal açılır.
- * Yalnızca paketlenmiş (taşınabilir) exe'de çalışır.
+ * Açılışta sürüm kontrolü. Oyun beklemeden açılır; yeni sürüm varsa arka planda indirilir
+ * (ilerleme pencere başlığında görünür) ve oyun kapatılınca kurulur. Bir sonraki açılış yeni
+ * sürümle olur. Hata olursa sessizce vazgeçilir. Yalnızca paketlenmiş (taşınabilir) exe'de çalışır.
  */
 async function checkForUpdate() {
   const exePath = process.env.PORTABLE_EXECUTABLE_FILE;
-  if (!app.isPackaged || !exePath) return false;
+  if (!app.isPackaged || !exePath) return;
   const logDir = path.join(app.getPath("userData"), "logs");
   updater.cleanupOld(exePath);
   // AB_TEST_VERSION yalnızca CI'daki güncelleme testinde eski bir sürümü taklit etmek için kullanılır.
   const current = process.env.AB_TEST_VERSION || app.getVersion();
   const latest = await updater.latestRelease();
   updater.logLine(logDir, `kontrol: bu sürüm ${current}, son sürüm ${latest ? latest.version : "alınamadı"}`);
-  if (!latest || !updater.isNewer(current, latest.version)) return false;
-  updater.logLine(logDir, `${current} -> ${latest.version} indiriliyor`);
-  updating = true;
-
-  const win = new BrowserWindow({
-    width: 420,
-    height: 170,
-    resizable: false,
-    title: "Amiral Battı güncelleniyor",
-    autoHideMenuBar: true,
-    icon: path.join(__dirname, "..", "build", "icon.png"),
-  });
-  const show = (pct) =>
-    win.loadURL(
-      "data:text/html;charset=utf-8," +
-        encodeURIComponent(
-          `<body style="font-family:Segoe UI,sans-serif;background:#e8efee;color:#123;padding:18px">` +
-            `<b>Yeni sürüm bulundu: v${latest.version}</b><p>Güncelleniyor… %${pct}</p>` +
-            `<div style="height:10px;background:#cfdcdc;border-radius:5px"><div style="height:10px;width:${pct}%;background:#0e7c86;border-radius:5px"></div></div></body>`,
-        ),
-    );
-  show(0);
+  if (!latest || !updater.isNewer(current, latest.version)) return;
+  updater.logLine(logDir, `${current} -> ${latest.version} arka planda indiriliyor`);
   try {
     const dest = path.join(path.dirname(exePath), `AmiralBatti-${latest.version}.exe`);
     let last = -1;
@@ -220,32 +205,38 @@ async function checkForUpdate() {
       const pct = Math.floor(p * 100);
       if (pct >= last + 5) {
         last = pct;
-        show(pct);
+        setTitles(`v${latest.version} indiriliyor %${pct}`);
       }
     });
+    pendingUpdate = { exePath, dest, version: latest.version, logFile: path.join(logDir, "guncelleme.log") };
+    setTitles(`v${latest.version} hazır, oyunu kapatınca kurulacak`);
     updater.logLine(logDir, `${latest.version} indirildi, uygulama kapanınca kurulacak`);
-    const logFile = path.join(logDir, "guncelleme.log");
-    const launcher = updater.launcherScript(updater.swapScript(exePath, dest, logFile));
-    const code = await new Promise((resolve) => {
-      const child = spawn("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-EncodedCommand", updater.encodePowerShell(launcher)], {
-        stdio: "ignore",
-        windowsHide: true,
-      });
-      child.on("error", () => resolve(-1));
-      child.on("exit", (c) => resolve(c));
-    });
-    if (code !== 0) throw new Error(`değiştirme betiği başlatılamadı (${code})`);
-    app.exit(0);
-    return true;
   } catch (err) {
+    setTitles("");
     updater.logLine(logDir, `güncelleme başarısız: ${err && err.message}`);
-    win.destroy();
-    return false;
   }
 }
 
+/** Kapanışta indirilmiş sürümü kurar: değiştirme betiği uygulama kapandıktan sonra exe'yi değiştirir. */
+function applyPendingUpdate() {
+  if (!pendingUpdate) return;
+  const { exePath, dest, logFile } = pendingUpdate;
+  pendingUpdate = null;
+  try {
+    const launcher = updater.launcherScript(updater.swapScript(exePath, dest, logFile, false));
+    require("node:child_process").execFileSync(
+      "powershell.exe",
+      ["-NoProfile", "-ExecutionPolicy", "Bypass", "-EncodedCommand", updater.encodePowerShell(launcher)],
+      { windowsHide: true, stdio: "ignore", timeout: 15000 },
+    );
+  } catch (err) {
+    updater.logLine(path.dirname(logFile), `kurulum başlatılamadı: ${err && err.message}`);
+  }
+}
+
+app.on("will-quit", applyPendingUpdate);
+
 app.whenReady().then(async () => {
-  if (await checkForUpdate()) return;
   const remote = remoteHost();
   if (remote) baseUrl = `http://${remote}:${PORT}`;
   else await startServer();
@@ -253,9 +244,7 @@ app.whenReady().then(async () => {
   win.loadURL(baseUrl);
   followLobby();
   ensureFirewall(win);
-  updating = false;
+  checkForUpdate();
 });
 
-app.on("window-all-closed", () => {
-  if (!updating) app.quit();
-});
+app.on("window-all-closed", () => app.quit());
